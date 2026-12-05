@@ -53,7 +53,11 @@ interface ItemCarrito {
   cantidad: number;
 }
 
+type VistaActiva = 'pos' | 'inventario' | 'caja' | 'config';
+
 export default function App() {
+  const [vista, setVista] = useState<VistaActiva>('pos');
+
   const [productos, setProductos] = useState<Producto[]>([]);
   const [ventas, setVentas] = useState<Venta[]>([]);
   const [gastos, setGastos] = useState<Gasto[]>([]);
@@ -75,11 +79,12 @@ export default function App() {
   const [procesandoVenta, setProcesandoVenta] = useState(false);
   const [guardandoGasto, setGuardandoGasto] = useState(false);
   const [guardandoMovimiento, setGuardandoMovimiento] = useState(false);
-  const [mensaje, setMensaje] = useState<string | null>(null);
+  const [mensaje, setMensaje] = useState<{ texto: string; tipo: 'info' | 'error' | 'ok' } | null>(null);
 
-  // Filtros de caja (ventas y gastos)
+  // Filtros de caja
   const [fechaFiltro, setFechaFiltro] = useState('');
   const [metodoFiltro, setMetodoFiltro] = useState('Todos');
+  const [busquedaProducto, setBusquedaProducto] = useState('');
 
   // Formulario nuevo producto (solo Dueño)
   const [sku, setSku] = useState('');
@@ -90,12 +95,12 @@ export default function App() {
   const [stockActual, setStockActual] = useState('');
   const [stockMinimo, setStockMinimo] = useState('5');
 
-  // Edición de precios (solo Dueño — el stock NO se edita libremente aquí)
+  // Edición de precios (solo Dueño)
   const [editandoPrecioId, setEditandoPrecioId] = useState<string | null>(null);
   const [editCosto, setEditCosto] = useState('');
   const [editPrecio, setEditPrecio] = useState('');
 
-  // Formulario Movimiento / Auditoría de Inventario (solo Dueño)
+  // Formulario Movimiento / Auditoría de Inventario
   const [movProductoId, setMovProductoId] = useState('');
   const [movTipo, setMovTipo] = useState<'entrada' | 'merma' | 'conteo_fisico'>('entrada');
   const [movCantidad, setMovCantidad] = useState('');
@@ -115,7 +120,7 @@ export default function App() {
   const [categoriaGasto, setCategoriaGasto] = useState('Servicios');
   const [montoGastoUsd, setMontoGastoUsd] = useState('');
   const [metodoPagoGasto, setMetodoPagoGasto] = useState('Efectivo USD');
-  const [fechaGasto, setFechaGasto] = useState(() => new Date().toISOString().slice(0, 10));
+  const [fechaGasto, setFechaGasto] = useState(() => new Date().toLocaleDateString('en-CA'));
 
   async function cargarDatos() {
     setCargando(true);
@@ -140,21 +145,21 @@ export default function App() {
         .from('ventas')
         .select('id, cliente_nombre, cliente_rif_telefono, metodo_pago, estado_pago, tasa_aplicada, total_usd, total_bs, costo_total_usd, ganancia_neta_usd, creado_en')
         .order('creado_en', { ascending: false })
-        .limit(50),
+        .limit(100),
       supabase
         .from('gastos')
         .select('id, concepto, categoria, monto_usd, metodo_pago, fecha')
         .order('fecha', { ascending: false })
-        .limit(50),
+        .limit(100),
       supabase
         .from('movimientos_inventario')
         .select('id, producto_id, tipo, cantidad, stock_anterior, stock_nuevo, motivo, responsable, creado_en, productos(nombre, sku)')
         .order('creado_en', { ascending: false })
-        .limit(30),
+        .limit(50),
     ]);
 
     if (prodError) {
-      setMensaje(`Error al cargar inventario: ${prodError.message}`);
+      setMensaje({ texto: `Error al cargar inventario: ${prodError.message}`, tipo: 'error' });
     } else {
       const lista = prodData || [];
       setProductos(lista);
@@ -196,13 +201,14 @@ export default function App() {
     if (pinIngresado === pinAdminGuardado) {
       setEsDueno(true);
       setPinIngresado('');
-      setMensaje('Modo Dueño activado. Controles de inventario y precios habilitados.');
+      setMensaje({ texto: 'Modo Dueño activado. Control total de inventario y márgenes habilitado.', tipo: 'ok' });
     } else {
-      setMensaje('PIN incorrecto. Acceso denegado.');
+      setMensaje({ texto: 'PIN incorrecto. Acceso denegado.', tipo: 'error' });
     }
   }
 
-  async function handleGuardarConfiguracion() {
+  async function handleGuardarConfiguracion(e: FormEvent) {
+    e.preventDefault();
     if (!esDueno || !configId || tasaBs <= 0) return;
     const pinFinal = nuevoPinAdmin.trim() || '1234';
 
@@ -217,10 +223,10 @@ export default function App() {
       .eq('id', configId);
 
     if (error) {
-      setMensaje(`Error al guardar configuración: ${error.message}`);
+      setMensaje({ texto: `Error al guardar configuración: ${error.message}`, tipo: 'error' });
     } else {
       setPinAdminGuardado(pinFinal);
-      setMensaje(`Configuración guardada: ${nombreNegocio.trim()} · Tasa Bs. ${tasaBs.toFixed(2)} / USD.`);
+      setMensaje({ texto: `Configuración guardada (${nombreNegocio.trim()} · Bs. ${tasaBs.toFixed(2)}).`, tipo: 'ok' });
     }
   }
 
@@ -230,7 +236,7 @@ export default function App() {
     setMensaje(null);
 
     if (!nombre.trim()) {
-      setMensaje('Escribe el nombre del producto.');
+      setMensaje({ texto: 'Escribe el nombre del producto.', tipo: 'error' });
       return;
     }
 
@@ -266,7 +272,7 @@ export default function App() {
     setGuardando(false);
 
     if (error) {
-      setMensaje(`No se pudo guardar: ${error.message}`);
+      setMensaje({ texto: `No se pudo guardar: ${error.message}`, tipo: 'error' });
       return;
     }
 
@@ -276,7 +282,7 @@ export default function App() {
     setPrecioVenta('');
     setStockActual('');
     setStockMinimo('5');
-    setMensaje('Producto creado y registrado en bitácora.');
+    setMensaje({ texto: 'Producto creado y registrado en bitácora.', tipo: 'ok' });
     await cargarDatos();
   }
 
@@ -298,12 +304,12 @@ export default function App() {
       .eq('id', id);
 
     if (error) {
-      setMensaje(`Error al actualizar precios: ${error.message}`);
+      setMensaje({ texto: `Error al actualizar precios: ${error.message}`, tipo: 'error' });
       return;
     }
 
     setEditandoPrecioId(null);
-    setMensaje('Precios actualizados (el stock solo cambia mediante movimientos auditados o ventas).');
+    setMensaje({ texto: 'Precios actualizados correctamente.', tipo: 'ok' });
     await cargarDatos();
   }
 
@@ -316,15 +322,15 @@ export default function App() {
     const cant = Math.floor(Number(movCantidad));
 
     if (!prod) {
-      setMensaje('Selecciona un producto.');
+      setMensaje({ texto: 'Selecciona un producto.', tipo: 'error' });
       return;
     }
     if (!movMotivo.trim()) {
-      setMensaje('Debes escribir un motivo obligatorio para la bitácora.');
+      setMensaje({ texto: 'El motivo es obligatorio para auditar el inventario.', tipo: 'error' });
       return;
     }
     if (Number.isNaN(cant) || cant < 0 || (movTipo !== 'conteo_fisico' && cant <= 0)) {
-      setMensaje('Ingresa una cantidad válida.');
+      setMensaje({ texto: 'Ingresa una cantidad válida.', tipo: 'error' });
       return;
     }
 
@@ -336,14 +342,14 @@ export default function App() {
       stockNuevo = stockAnterior + cant;
     } else if (movTipo === 'merma') {
       if (cant > stockAnterior) {
-        setMensaje(`No puedes registrar merma de ${cant} si solo hay ${stockAnterior} en sistema.`);
+        setMensaje({ texto: `No puedes descontar ${cant} si solo hay ${stockAnterior} en sistema.`, tipo: 'error' });
         return;
       }
       stockNuevo = stockAnterior - cant;
       cantidadRegistrada = -cant;
     } else if (movTipo === 'conteo_fisico') {
       stockNuevo = cant;
-      cantidadRegistrada = cant - stockAnterior; // Negativo = faltante detectado
+      cantidadRegistrada = cant - stockAnterior;
     }
 
     setGuardandoMovimiento(true);
@@ -359,17 +365,19 @@ export default function App() {
     setGuardandoMovimiento(false);
 
     if (error) {
-      setMensaje(`Error al registrar movimiento: ${error.message}`);
+      setMensaje({ texto: `Error al registrar movimiento: ${error.message}`, tipo: 'error' });
       return;
     }
 
     setMovCantidad('');
     setMovMotivo('');
-    setMensaje(
-      movTipo === 'conteo_fisico' && cantidadRegistrada < 0
-        ? `Conteo físico guardado. ALERTA: Faltante detectado de ${Math.abs(cantidadRegistrada)} unidad(es) en ${prod.nombre}.`
-        : `Movimiento (${movTipo}) registrado en bitácora para ${prod.nombre}.`
-    );
+    setMensaje({
+      texto:
+        movTipo === 'conteo_fisico' && cantidadRegistrada < 0
+          ? `Conteo guardado. ALERTA: Faltante de ${Math.abs(cantidadRegistrada)} unidad(es) en ${prod.nombre}.`
+          : `Movimiento (${movTipo}) guardado en bitácora.`,
+      tipo: movTipo === 'conteo_fisico' && cantidadRegistrada < 0 ? 'error' : 'ok',
+    });
     await cargarDatos();
   }
 
@@ -381,11 +389,11 @@ export default function App() {
     const cant = Math.floor(Number(cantidadVenta));
 
     if (!producto) {
-      setMensaje('Selecciona un producto.');
+      setMensaje({ texto: 'Selecciona un producto.', tipo: 'error' });
       return;
     }
     if (!cant || cant <= 0) {
-      setMensaje('La cantidad debe ser mayor a 0.');
+      setMensaje({ texto: 'La cantidad debe ser mayor a 0.', tipo: 'error' });
       return;
     }
 
@@ -393,7 +401,7 @@ export default function App() {
     const cantidadTotalDeseada = (existente?.cantidad || 0) + cant;
 
     if (cantidadTotalDeseada > producto.stock_actual) {
-      setMensaje(`Stock insuficiente para ${producto.nombre}. Disponible: ${producto.stock_actual}.`);
+      setMensaje({ texto: `Stock insuficiente para ${producto.nombre} (Disponible: ${producto.stock_actual}).`, tipo: 'error' });
       return;
     }
 
@@ -430,7 +438,7 @@ export default function App() {
 
   async function handleRegistrarVenta() {
     if (carrito.length === 0) {
-      setMensaje('Agrega al menos un producto al carrito antes de registrar.');
+      setMensaje({ texto: 'Agrega al menos un producto al pedido.', tipo: 'error' });
       return;
     }
 
@@ -443,7 +451,7 @@ export default function App() {
     const { data: ventaCreada, error: ventaError } = await supabase
       .from('ventas')
       .insert({
-        cliente_nombre: `${clienteEtiqueta} [Atendido: ${operadorEtiqueta}]`,
+        cliente_nombre: `${clienteEtiqueta} [${operadorEtiqueta}]`,
         cliente_rif_telefono: clienteRifTelefono.trim() || null,
         metodo_pago: estadoPago === 'Pendiente' ? 'Crédito' : metodoPago,
         estado_pago: estadoPago,
@@ -457,7 +465,7 @@ export default function App() {
 
     if (ventaError || !ventaCreada) {
       setProcesandoVenta(false);
-      setMensaje(`Error al registrar venta: ${ventaError?.message || 'sin respuesta'}`);
+      setMensaje({ texto: `Error al registrar venta: ${ventaError?.message || 'sin respuesta'}`, tipo: 'error' });
       return;
     }
 
@@ -473,7 +481,7 @@ export default function App() {
     setProcesandoVenta(false);
 
     if (detalleError) {
-      setMensaje(`Venta creada, pero falló el detalle: ${detalleError.message}`);
+      setMensaje({ texto: `Venta creada, pero falló el detalle: ${detalleError.message}`, tipo: 'error' });
       return;
     }
 
@@ -481,11 +489,13 @@ export default function App() {
     setClienteNombre('');
     setClienteRifTelefono('');
     setEstadoPago('Pagado');
-    setMensaje(
-      estadoPago === 'Pendiente'
-        ? `Venta a crédito registrada por $${totalesCarrito.totalUsd.toFixed(2)}. Stock descontado.`
-        : `Venta cobrada por $${totalesCarrito.totalUsd.toFixed(2)} (Bs. ${totalesCarrito.totalBs.toFixed(2)}).`
-    );
+    setMensaje({
+      texto:
+        estadoPago === 'Pendiente'
+          ? `Venta a crédito registrada por $${totalesCarrito.totalUsd.toFixed(2)}.`
+          : `Venta cobrada por $${totalesCarrito.totalUsd.toFixed(2)} (Bs. ${totalesCarrito.totalBs.toFixed(2)}).`,
+      tipo: 'ok',
+    });
     await cargarDatos();
   }
 
@@ -496,11 +506,11 @@ export default function App() {
       .eq('id', ventaId);
 
     if (error) {
-      setMensaje(`No se pudo actualizar el pago: ${error.message}`);
+      setMensaje({ texto: `No se pudo actualizar el pago: ${error.message}`, tipo: 'error' });
       return;
     }
 
-    setMensaje('Cuenta por cobrar marcada como Pagada.');
+    setMensaje({ texto: 'Cuenta por cobrar marcada como Pagada.', tipo: 'ok' });
     await cargarDatos();
   }
 
@@ -510,7 +520,7 @@ export default function App() {
 
     const monto = Number(montoGastoUsd);
     if (!conceptoGasto.trim() || monto <= 0) {
-      setMensaje('Indica un concepto y un monto en USD mayor a 0.');
+      setMensaje({ texto: 'Indica un concepto y un monto en USD mayor a 0.', tipo: 'error' });
       return;
     }
 
@@ -525,20 +535,20 @@ export default function App() {
     setGuardandoGasto(false);
 
     if (error) {
-      setMensaje(`No se pudo registrar el gasto: ${error.message}`);
+      setMensaje({ texto: `No se pudo registrar el gasto: ${error.message}`, tipo: 'error' });
       return;
     }
 
     setConceptoGasto('');
     setMontoGastoUsd('');
-    setMensaje('Gasto registrado en contaduría.');
+    setMensaje({ texto: 'Gasto registrado en caja.', tipo: 'ok' });
     await cargarDatos();
   }
 
   const ventasFiltradas = useMemo(() => {
     return ventas.filter((v) => {
-      const fechaVenta = v.creado_en ? v.creado_en.slice(0, 10) : '';
-      const coincideFecha = !fechaFiltro || fechaVenta === fechaFiltro;
+      const fechaVentaLocal = v.creado_en ? new Date(v.creado_en).toLocaleDateString('en-CA') : '';
+      const coincideFecha = !fechaFiltro || fechaVentaLocal === fechaFiltro;
       const coincideMetodo = metodoFiltro === 'Todos' || v.metodo_pago === metodoFiltro;
       return coincideFecha && coincideMetodo;
     });
@@ -552,6 +562,17 @@ export default function App() {
     });
   }, [gastos, fechaFiltro, metodoFiltro]);
 
+  const productosFiltrados = useMemo(() => {
+    const q = busquedaProducto.trim().toLowerCase();
+    if (!q) return productos;
+    return productos.filter(
+      (p) =>
+        p.nombre.toLowerCase().includes(q) ||
+        (p.sku && p.sku.toLowerCase().includes(q)) ||
+        p.categoria.toLowerCase().includes(q)
+    );
+  }, [productos, busquedaProducto]);
+
   const resumenContable = useMemo(() => {
     const ventasCobradas = ventasFiltradas.filter((v) => v.estado_pago === 'Pagado');
     const ventasPendientes = ventasFiltradas.filter((v) => v.estado_pago !== 'Pagado');
@@ -563,7 +584,15 @@ export default function App() {
     const gastosUsd = gastosFiltrados.reduce((acc, g) => acc + Number(g.monto_usd || 0), 0);
     const utilidadNetaUsd = gananciaBrutaUsd - gastosUsd;
 
-    return { ventasUsd, ventasBs, porCobrarUsd, gananciaBrutaUsd, gastosUsd, utilidadNetaUsd };
+    return {
+      ventasUsd,
+      ventasBs,
+      porCobrarUsd,
+      cantPendientes: ventasPendientes.length,
+      gananciaBrutaUsd,
+      gastosUsd,
+      utilidadNetaUsd,
+    };
   }, [ventasFiltradas, gastosFiltrados]);
 
   const alertasStock = productos.filter((p) => p.stock_actual <= p.stock_minimo);
@@ -572,592 +601,715 @@ export default function App() {
   );
 
   return (
-    <main style={{ maxWidth: '1140px', margin: '2rem auto', padding: '0 1rem', fontFamily: 'system-ui, sans-serif' }}>
-      {/* Cabecera y Control de Rol Anti-Robo */}
-      <header style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '1rem', paddingBottom: '0.75rem', borderBottom: '2px solid #e2e8f0' }}>
-        <div>
-          <h1 style={{ margin: 0 }}>{nombreNegocio}</h1>
-          <span style={{ fontSize: '0.85rem', color: '#475569' }}>
-            Tasa activa: <strong>Bs. {tasaBs.toFixed(2)} / USD</strong> · Rol actual:{' '}
-            <strong style={{ color: esDueno ? '#15803d' : '#1d4ed8' }}>
-              {esDueno ? 'MODO DUEÑO (Control total)' : 'MODO EMPLEADO (Stock protegido)'}
-            </strong>
-          </span>
-        </div>
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      {/* Barra Superior Corporativa */}
+      <header style={{ background: 'var(--bg-header)', color: '#ffffff', padding: '1rem 1.25rem', borderBottom: '1px solid #1e293b' }}>
+        <div style={{ maxWidth: '1160px', margin: '0 auto', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <h1 style={{ margin: 0, fontSize: '1.35rem', letterSpacing: '-0.01em' }}>{nombreNegocio}</h1>
+              <span className={`badge ${esDueno ? 'badge-green' : 'badge-blue'}`}>
+                {esDueno ? 'Modo Dueño' : 'Modo Empleado'}
+              </span>
+            </div>
+            <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginTop: '0.25rem' }}>
+              Tasa del día: <strong style={{ color: '#f8fafc' }}>Bs. {tasaBs.toFixed(2)} / USD</strong> · ERP & Control de Inventario
+            </div>
+          </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
-          <input
-            type="text"
-            value={operadorActual}
-            onChange={(e) => setOperadorActual(e.target.value)}
-            placeholder="Nombre operador/cajero"
-            style={{ width: '160px' }}
-          />
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
+            <input
+              type="text"
+              value={operadorActual}
+              onChange={(e) => setOperadorActual(e.target.value)}
+              placeholder="Cajero / Operador"
+              style={{ width: '155px', background: '#1e293b', color: '#ffffff', borderColor: '#334155' }}
+            />
 
-          {!esDueno ? (
-            <form onSubmit={handleDesbloquearDueno} style={{ display: 'flex', gap: '0.4rem' }}>
-              <input
-                type="password"
-                placeholder="PIN Dueño (1234)"
-                value={pinIngresado}
-                onChange={(e) => setPinIngresado(e.target.value)}
-                style={{ width: '130px' }}
-              />
-              <button type="submit">Desbloquear Dueño</button>
-            </form>
-          ) : (
-            <button type="button" onClick={() => setEsDueno(false)} style={{ background: '#fee2e2', border: '1px solid #ef4444' }}>
-              Bloquear (Modo Empleado)
-            </button>
-          )}
+            {!esDueno ? (
+              <form onSubmit={handleDesbloquearDueno} style={{ display: 'flex', gap: '0.4rem' }}>
+                <input
+                  type="password"
+                  placeholder="PIN Dueño"
+                  value={pinIngresado}
+                  onChange={(e) => setPinIngresado(e.target.value)}
+                  style={{ width: '115px', background: '#1e293b', color: '#ffffff', borderColor: '#334155' }}
+                />
+                <button type="submit" className="btn-primary">Desbloquear</button>
+              </form>
+            ) : (
+              <button type="button" className="btn-danger-outline" onClick={() => setEsDueno(false)}>
+                Bloquear Dueño
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Panel Configuración (Solo Dueño) */}
-      {esDueno && (
-        <section style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.6rem', background: '#f0fdf4', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #86efac', marginBottom: '1rem' }}>
-          <strong>Ajustes de Dueño:</strong>
-          <input
-            type="text"
-            value={nombreNegocio}
-            onChange={(e) => setNombreNegocio(e.target.value)}
-            placeholder="Nombre del negocio"
-            style={{ width: '180px' }}
-          />
-          <label>
-            Tasa Bs:{' '}
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              value={tasaBs}
-              onChange={(e) => setTasaBs(Number(e.target.value))}
-              style={{ width: '85px' }}
-            />
-          </label>
-          <label>
-            PIN Admin:{' '}
-            <input
-              type="text"
-              value={nuevoPinAdmin}
-              onChange={(e) => setNuevoPinAdmin(e.target.value)}
-              style={{ width: '75px' }}
-            />
-          </label>
-          <button type="button" onClick={handleGuardarConfiguracion}>Guardar cambios</button>
-        </section>
-      )}
-
-      {/* Filtros de caja */}
-      <section style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem', padding: '0.7rem 1rem', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', marginBottom: '1rem' }}>
-        <strong>Cuadre / Filtros:</strong>
-        <label style={{ fontSize: '0.9rem' }}>
-          Fecha:{' '}
-          <input type="date" value={fechaFiltro} onChange={(e) => setFechaFiltro(e.target.value)} />
-        </label>
-        <label style={{ fontSize: '0.9rem' }}>
-          Método:{' '}
-          <select value={metodoFiltro} onChange={(e) => setMetodoFiltro(e.target.value)}>
-            <option value="Todos">Todos</option>
-            <option value="Pago Móvil">Pago Móvil</option>
-            <option value="Efectivo USD">Efectivo USD</option>
-            <option value="Transferencia">Transferencia</option>
-            <option value="Punto de Venta">Punto de Venta</option>
-            <option value="Zelle">Zelle</option>
-            <option value="Crédito">Crédito</option>
-          </select>
-        </label>
-        {(fechaFiltro || metodoFiltro !== 'Todos') && (
-          <button type="button" onClick={() => { setFechaFiltro(''); setMetodoFiltro('Todos'); }}>
-            Limpiar filtros
-          </button>
-        )}
-      </section>
-
-      {/* Resumen Contable */}
-      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
-        <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.85rem', background: '#f8fafc' }}>
-          <div style={{ fontSize: '0.85rem', color: '#475569' }}>Ventas Cobradas</div>
-          <div style={{ fontSize: '1.25rem', fontWeight: 700 }}>${resumenContable.ventasUsd.toFixed(2)}</div>
-          <div style={{ fontSize: '0.85rem', color: '#334155' }}>Bs. {resumenContable.ventasBs.toFixed(2)}</div>
-        </div>
-        <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.85rem', background: '#fffbeb' }}>
-          <div style={{ fontSize: '0.85rem', color: '#92400e' }}>Por Cobrar (Crédito)</div>
-          <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#b45309' }}>${resumenContable.porCobrarUsd.toFixed(2)}</div>
-        </div>
-        {esDueno && (
-          <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.85rem', background: '#f8fafc' }}>
-            <div style={{ fontSize: '0.85rem', color: '#475569' }}>Ganancia Bruta Cobrada</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 700 }}>${resumenContable.gananciaBrutaUsd.toFixed(2)}</div>
-          </div>
-        )}
-        <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.85rem', background: '#f8fafc' }}>
-          <div style={{ fontSize: '0.85rem', color: '#475569' }}>Gastos Operativos</div>
-          <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#b91c1c' }}>${resumenContable.gastosUsd.toFixed(2)}</div>
-        </div>
-        {esDueno && (
-          <div style={{ border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.85rem', background: '#f8fafc' }}>
-            <div style={{ fontSize: '0.85rem', color: '#475569' }}>Utilidad Neta Real</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 700, color: resumenContable.utilidadNetaUsd >= 0 ? '#15803d' : '#b91c1c' }}>
-              ${resumenContable.utilidadNetaUsd.toFixed(2)}
-            </div>
-          </div>
-        )}
-      </section>
-
-      {alertasStock.length > 0 && (
-        <div style={{ background: '#fff4e5', border: '1px solid #f59e0b', padding: '0.75rem 1rem', borderRadius: '6px', marginBottom: '1rem' }}>
-          <strong>Stock bajo ({alertasStock.length}):</strong>{' '}
-          {alertasStock.map((p) => `${p.nombre} (${p.stock_actual}/${p.stock_minimo})`).join(', ')}
-        </div>
-      )}
-
-      {mensaje && (
-        <p style={{ padding: '0.65rem 0.9rem', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '6px' }}>
-          {mensaje}
-        </p>
-      )}
-
-      {/* Punto de Venta B2B */}
-      <section style={{ border: '1px solid #cbd5e1', borderRadius: '8px', padding: '1rem', marginBottom: '2rem', background: '#ffffff' }}>
-        <h2 style={{ marginTop: 0 }}>Punto de Venta / Facturación B2B</h2>
-
-        <form onSubmit={handleAgregarAlCarrito} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '1rem' }}>
-          <select
-            value={productoSeleccionadoId}
-            onChange={(e) => setProductoSeleccionadoId(e.target.value)}
-            style={{ minWidth: '240px', flex: 1 }}
+      <main style={{ maxWidth: '1160px', width: '100%', margin: '1.25rem auto', padding: '0 1rem', flex: 1 }}>
+        {/* Navegación por Pestañas (Responsiva para móvil y PC) */}
+        <nav style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1.25rem' }}>
+          <button
+            type="button"
+            onClick={() => setVista('pos')}
+            className={vista === 'pos' ? 'btn-primary' : 'btn-secondary'}
           >
-            {productos.map((p) => (
-              <option key={p.id} value={p.id} disabled={p.stock_actual <= 0}>
-                {p.nombre} — ${p.precio_venta_usd.toFixed(2)} (Stock: {p.stock_actual})
-              </option>
-            ))}
-          </select>
-
-          <input
-            type="number"
-            min="1"
-            value={cantidadVenta}
-            onChange={(e) => setCantidadVenta(e.target.value)}
-            style={{ width: '80px' }}
-          />
-
-          <button type="submit">Agregar al pedido</button>
-        </form>
-
-        {carrito.length > 0 && (
-          <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '1rem' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>
-                <th style={{ padding: '0.4rem' }}>Producto</th>
-                <th style={{ padding: '0.4rem' }}>Cant.</th>
-                <th style={{ padding: '0.4rem' }}>P. Unit. USD</th>
-                <th style={{ padding: '0.4rem' }}>Subtotal USD</th>
-                <th style={{ padding: '0.4rem' }}>Subtotal Bs.</th>
-                <th style={{ padding: '0.4rem' }}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {carrito.map((item) => {
-                const subUsd = item.cantidad * item.producto.precio_venta_usd;
-                return (
-                  <tr key={item.producto.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                    <td style={{ padding: '0.4rem' }}>{item.producto.nombre}</td>
-                    <td style={{ padding: '0.4rem' }}>{item.cantidad}</td>
-                    <td style={{ padding: '0.4rem' }}>${item.producto.precio_venta_usd.toFixed(2)}</td>
-                    <td style={{ padding: '0.4rem' }}>${subUsd.toFixed(2)}</td>
-                    <td style={{ padding: '0.4rem' }}>Bs. {(subUsd * tasaBs).toFixed(2)}</td>
-                    <td style={{ padding: '0.4rem' }}>
-                      <button type="button" onClick={() => handleQuitarItem(item.producto.id)}>Quitar</button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', paddingTop: '0.75rem', borderTop: '1px solid #e2e8f0' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
-            <input
-              type="text"
-              placeholder="Cliente o Empresa"
-              value={clienteNombre}
-              onChange={(e) => setClienteNombre(e.target.value)}
-            />
-            <input
-              type="text"
-              placeholder="RIF o Teléfono"
-              value={clienteRifTelefono}
-              onChange={(e) => setClienteRifTelefono(e.target.value)}
-            />
-            <select value={estadoPago} onChange={(e) => setEstadoPago(e.target.value as 'Pagado' | 'Pendiente')}>
-              <option value="Pagado">Pagado al momento</option>
-              <option value="Pendiente">Pendiente / Crédito</option>
-            </select>
-            {estadoPago === 'Pagado' && (
-              <select value={metodoPago} onChange={(e) => setMetodoPago(e.target.value)}>
-                <option value="Pago Móvil">Pago Móvil</option>
-                <option value="Efectivo USD">Efectivo USD</option>
-                <option value="Transferencia">Transferencia</option>
-                <option value="Punto de Venta">Punto de Venta</option>
-                <option value="Zelle">Zelle</option>
-              </select>
-            )}
-          </div>
-
-          <div style={{ textAlign: 'right' }}>
-            <div><strong>Total USD:</strong> ${totalesCarrito.totalUsd.toFixed(2)}</div>
-            <div><strong>Total Bs.:</strong> Bs. {totalesCarrito.totalBs.toFixed(2)}</div>
-            {esDueno && (
-              <div style={{ fontSize: '0.85rem', color: '#475569' }}>
-                Ganancia estimada: ${totalesCarrito.gananciaUsd.toFixed(2)}
-              </div>
-            )}
-          </div>
-
-          <button type="button" onClick={handleRegistrarVenta} disabled={procesandoVenta || carrito.length === 0}>
-            {procesandoVenta ? 'Procesando...' : estadoPago === 'Pendiente' ? 'Registrar a crédito' : 'Cobrar y registrar'}
+            Punto de Venta {carrito.length > 0 ? `(${carrito.length})` : ''}
           </button>
-        </div>
-      </section>
-
-      {/* Control Anti-Robo de Inventario & Bitácora (Solo Dueño) */}
-      {esDueno && (
-        <section style={{ border: '1px solid #94a3b8', borderRadius: '8px', padding: '1rem', marginBottom: '2rem', background: '#f8fafc' }}>
-          <h2 style={{ marginTop: 0 }}>Control de Inventario Anti-Robo (Reposición, Mermas y Conteo Físico)</h2>
-          <p style={{ fontSize: '0.9rem', color: '#334155', marginTop: 0 }}>
-            Todo cambio de stock queda grabado en bitácora inmutable con motivo y responsable. Si el conteo físico es menor al stock del sistema, se registra la diferencia como faltante.
-          </p>
-
-          <form
-            onSubmit={handleRegistrarMovimiento}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-              gap: '0.65rem',
-              marginBottom: '1rem',
-            }}
+          <button
+            type="button"
+            onClick={() => setVista('inventario')}
+            className={vista === 'inventario' ? 'btn-primary' : 'btn-secondary'}
           >
-            <select value={movProductoId} onChange={(e) => setMovProductoId(e.target.value)}>
-              {productos.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.nombre} (Sistema: {p.stock_actual})
-                </option>
-              ))}
-            </select>
-
-            <select value={movTipo} onChange={(e) => setMovTipo(e.target.value as 'entrada' | 'merma' | 'conteo_fisico')}>
-              <option value="entrada">+ Entrada / Reposición proveedor</option>
-              <option value="merma">- Merma / Producto dañado</option>
-              <option value="conteo_fisico">= Conteo físico en estante</option>
-            </select>
-
-            <input
-              type="number"
-              min="0"
-              placeholder={movTipo === 'conteo_fisico' ? 'Cantidad real contada' : 'Cantidad'}
-              value={movCantidad}
-              onChange={(e) => setMovCantidad(e.target.value)}
-              required
-            />
-
-            <input
-              type="text"
-              placeholder="Motivo obligatorio (ej. Factura #104 / Auditoría)"
-              value={movMotivo}
-              onChange={(e) => setMovMotivo(e.target.value)}
-              required
-            />
-
-            <button type="submit" disabled={guardandoMovimiento}>
-              {guardandoMovimiento ? 'Registrando...' : 'Registrar movimiento'}
+            Inventario {alertasStock.length > 0 ? `· ${alertasStock.length} bajos` : ''}
+          </button>
+          <button
+            type="button"
+            onClick={() => setVista('caja')}
+            className={vista === 'caja' ? 'btn-primary' : 'btn-secondary'}
+          >
+            Caja y Créditos {resumenContable.cantPendientes > 0 ? `(${resumenContable.cantPendientes})` : ''}
+          </button>
+          {esDueno && (
+            <button
+              type="button"
+              onClick={() => setVista('config')}
+              className={vista === 'config' ? 'btn-primary' : 'btn-secondary'}
+            >
+              Configuración Negocio
             </button>
-          </form>
+          )}
+        </nav>
 
-          {faltantesDetectados.length > 0 && (
-            <div style={{ background: '#fef2f2', border: '1px solid #f87171', padding: '0.6rem 0.9rem', borderRadius: '6px', marginBottom: '0.8rem', fontSize: '0.9rem' }}>
-              <strong>Registros de mermas o faltantes en conteo ({faltantesDetectados.length}):</strong> revisa la bitácora abajo para auditar diferencias.
+        {/* Tarjetas KPI de Resumen */}
+        <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.85rem', marginBottom: '1.25rem' }}>
+          <div className="card">
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>VENTAS COBRADAS</div>
+            <div style={{ fontSize: '1.45rem', fontWeight: 800, marginTop: '0.2rem' }}>${resumenContable.ventasUsd.toFixed(2)}</div>
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Bs. {resumenContable.ventasBs.toFixed(2)}</div>
+          </div>
+
+          <div className="card" style={{ borderLeft: '4px solid #f59e0b' }}>
+            <div style={{ fontSize: '0.8rem', color: '#92400e', fontWeight: 600 }}>POR COBRAR (CRÉDITO)</div>
+            <div style={{ fontSize: '1.45rem', fontWeight: 800, color: '#b45309', marginTop: '0.2rem' }}>
+              ${resumenContable.porCobrarUsd.toFixed(2)}
+            </div>
+            <div style={{ fontSize: '0.85rem', color: '#92400e' }}>{resumenContable.cantPendientes} factura(s) pendiente(s)</div>
+          </div>
+
+          <div className="card">
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>GASTOS OPERATIVOS</div>
+            <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--danger)', marginTop: '0.2rem' }}>
+              ${resumenContable.gastosUsd.toFixed(2)}
+            </div>
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{gastosFiltrados.length} registro(s)</div>
+          </div>
+
+          {esDueno && (
+            <div className="card" style={{ borderLeft: '4px solid #16a34a' }}>
+              <div style={{ fontSize: '0.8rem', color: '#166534', fontWeight: 600 }}>UTILIDAD NETA REAL</div>
+              <div
+                style={{
+                  fontSize: '1.45rem',
+                  fontWeight: 800,
+                  color: resumenContable.utilidadNetaUsd >= 0 ? 'var(--success)' : 'var(--danger)',
+                  marginTop: '0.2rem',
+                }}
+              >
+                ${resumenContable.utilidadNetaUsd.toFixed(2)}
+              </div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                Margen bruto: ${resumenContable.gananciaBrutaUsd.toFixed(2)}
+              </div>
             </div>
           )}
-
-          <div style={{ maxHeight: '220px', overflowY: 'auto', background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '6px' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid #cbd5e1', textAlign: 'left', background: '#f1f5f9' }}>
-                  <th style={{ padding: '0.45rem' }}>Fecha</th>
-                  <th style={{ padding: '0.45rem' }}>Producto</th>
-                  <th style={{ padding: '0.45rem' }}>Tipo</th>
-                  <th style={{ padding: '0.45rem' }}>Anterior → Nuevo</th>
-                  <th style={{ padding: '0.45rem' }}>Diferencia</th>
-                  <th style={{ padding: '0.45rem' }}>Motivo / Responsable</th>
-                </tr>
-              </thead>
-              <tbody>
-                {movimientos.map((m) => {
-                  const esFaltante = m.cantidad < 0;
-                  return (
-                    <tr key={m.id} style={{ borderBottom: '1px solid #e2e8f0', background: esFaltante ? '#fef2f2' : 'transparent' }}>
-                      <td style={{ padding: '0.45rem' }}>{new Date(m.creado_en).toLocaleString()}</td>
-                      <td style={{ padding: '0.45rem' }}>{m.productos?.nombre || 'Producto'}</td>
-                      <td style={{ padding: '0.45rem' }}>{m.tipo}</td>
-                      <td style={{ padding: '0.45rem' }}>{m.stock_anterior} → {m.stock_nuevo}</td>
-                      <td style={{ padding: '0.45rem', fontWeight: 700, color: esFaltante ? '#b91c1c' : '#15803d' }}>
-                        {m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad}
-                      </td>
-                      <td style={{ padding: '0.45rem' }}>{m.motivo} ({m.responsable})</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
         </section>
-      )}
 
-      {/* Inventario */}
-      <section style={{ marginBottom: '2rem' }}>
-        <h2>Inventario {esDueno ? '(Alta y Precios — Dueño)' : '(Solo lectura para empleados)'}</h2>
-
-        {esDueno && (
-          <form
-            onSubmit={handleCrearProducto}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-              gap: '0.75rem',
-              padding: '1rem',
-              border: '1px solid #e2e8f0',
-              borderRadius: '8px',
-              marginBottom: '1.5rem',
-            }}
-          >
-            <input type="text" placeholder="SKU (ej. ARR-005)" value={sku} onChange={(e) => setSku(e.target.value)} />
-            <input type="text" placeholder="Nombre del producto *" value={nombre} onChange={(e) => setNombre(e.target.value)} required />
-            <input type="text" placeholder="Categoría" value={categoria} onChange={(e) => setCategoria(e.target.value)} />
-            <input type="number" step="0.01" min="0" placeholder="Costo USD" value={costoCompra} onChange={(e) => setCostoCompra(e.target.value)} />
-            <input type="number" step="0.01" min="0" placeholder="Precio venta USD" value={precioVenta} onChange={(e) => setPrecioVenta(e.target.value)} />
-            <input type="number" min="0" placeholder="Stock inicial" value={stockActual} onChange={(e) => setStockActual(e.target.value)} />
-            <input type="number" min="0" placeholder="Stock mínimo" value={stockMinimo} onChange={(e) => setStockMinimo(e.target.value)} />
-            <button type="submit" disabled={guardando}>
-              {guardando ? 'Guardando...' : 'Agregar producto'}
-            </button>
-          </form>
-        )}
-
-        {cargando ? (
-          <p>Cargando productos...</p>
-        ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
-                <th style={{ padding: '0.5rem' }}>SKU</th>
-                <th style={{ padding: '0.5rem' }}>Producto</th>
-                <th style={{ padding: '0.5rem' }}>Categoría</th>
-                {esDueno && <th style={{ padding: '0.5rem' }}>Costo USD</th>}
-                <th style={{ padding: '0.5rem' }}>Venta USD</th>
-                <th style={{ padding: '0.5rem' }}>Stock</th>
-                {esDueno && <th style={{ padding: '0.5rem' }}>Precios</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {productos.map((p) => {
-                const bajo = p.stock_actual <= p.stock_minimo;
-                const enEdicion = editandoPrecioId === p.id;
-                return (
-                  <tr
-                    key={p.id}
-                    style={{
-                      borderBottom: '1px solid #e2e8f0',
-                      background: bajo ? '#fef2f2' : 'transparent',
-                    }}
-                  >
-                    <td style={{ padding: '0.5rem' }}>{p.sku ?? '—'}</td>
-                    <td style={{ padding: '0.5rem' }}>{p.nombre}</td>
-                    <td style={{ padding: '0.5rem' }}>{p.categoria}</td>
-                    {esDueno && (
-                      <td style={{ padding: '0.5rem' }}>
-                        {enEdicion ? (
-                          <input type="number" step="0.01" value={editCosto} onChange={(e) => setEditCosto(e.target.value)} style={{ width: '75px' }} />
-                        ) : (
-                          `$${p.costo_compra_usd.toFixed(2)}`
-                        )}
-                      </td>
-                    )}
-                    <td style={{ padding: '0.5rem' }}>
-                      {enEdicion ? (
-                        <input type="number" step="0.01" value={editPrecio} onChange={(e) => setEditPrecio(e.target.value)} style={{ width: '75px' }} />
-                      ) : (
-                        `$${p.precio_venta_usd.toFixed(2)}`
-                      )}
-                    </td>
-                    <td style={{ padding: '0.5rem', fontWeight: bajo ? 700 : 400 }}>
-                      {p.stock_actual} {bajo ? '(Bajo)' : ''}
-                    </td>
-                    {esDueno && (
-                      <td style={{ padding: '0.5rem' }}>
-                        {enEdicion ? (
-                          <>
-                            <button type="button" onClick={() => guardarEdicionPrecio(p.id)} style={{ marginRight: '0.35rem' }}>Guardar</button>
-                            <button type="button" onClick={() => setEditandoPrecioId(null)}>Cancelar</button>
-                          </>
-                        ) : (
-                          <button type="button" onClick={() => iniciarEdicionPrecio(p)}>Editar precio</button>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </section>
-
-      {/* Gastos e Historial de Ventas */}
-      {/* Gastos e Historial de Ventas */}
-      <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.5rem' }}>
-        <div>
-          <h2>Gastos Operativos ({gastosFiltrados.length})</h2>
-          <form
-            onSubmit={handleCrearGasto}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: '0.6rem',
-              padding: '0.9rem',
-              border: '1px solid #e2e8f0',
-              borderRadius: '8px',
-              marginBottom: '1rem',
-              background: '#ffffff',
-            }}
-          >
-            <input
-              type="text"
-              placeholder="Concepto (ej. Pago internet)"
-              value={conceptoGasto}
-              onChange={(e) => setConceptoGasto(e.target.value)}
-              required
-              style={{ gridColumn: '1 / -1' }}
-            />
-            <input
-              type="text"
-              placeholder="Categoría"
-              value={categoriaGasto}
-              onChange={(e) => setCategoriaGasto(e.target.value)}
-            />
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              placeholder="Monto USD *"
-              value={montoGastoUsd}
-              onChange={(e) => setMontoGastoUsd(e.target.value)}
-              required
-            />
-            <select value={metodoPagoGasto} onChange={(e) => setMetodoPagoGasto(e.target.value)}>
-              <option value="Efectivo USD">Efectivo USD</option>
-              <option value="Pago Móvil">Pago Móvil</option>
-              <option value="Transferencia">Transferencia</option>
-              <option value="Zelle">Zelle</option>
-            </select>
-            <input
-              type="date"
-              value={fechaGasto}
-              onChange={(e) => setFechaGasto(e.target.value)}
-            />
-            <button type="submit" disabled={guardandoGasto} style={{ gridColumn: '1 / -1' }}>
-              {guardandoGasto ? 'Guardando...' : 'Registrar gasto'}
-            </button>
-          </form>
-
-          <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.75rem', background: '#ffffff' }}>
-            {gastosFiltrados.length === 0 ? (
-              <p style={{ margin: 0, color: '#64748b' }}>No hay gastos para este filtro.</p>
-            ) : (
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                {gastosFiltrados.map((g) => (
-                  <li key={g.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '0.45rem 0', borderBottom: '1px solid #e2e8f0' }}>
-                    <span>
-                      <strong>{g.concepto}</strong> ({g.categoria} · {g.metodo_pago} · {g.fecha})
-                    </span>
-                    <strong>${Number(g.monto_usd).toFixed(2)}</strong>
-                  </li>
-                ))}
-              </ul>
-            )}
+        {/* Alertas y Notificaciones */}
+        {alertasStock.length > 0 && (
+          <div style={{ background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', padding: '0.75rem 1rem', borderRadius: '10px', marginBottom: '1rem', fontSize: '0.9rem' }}>
+            <strong>Alerta de reposición ({alertasStock.length}):</strong>{' '}
+            {alertasStock.map((p) => `${p.nombre} (${p.stock_actual}/${p.stock_minimo})`).join(' · ')}
           </div>
-        </div>
+        )}
 
-        <div>
-          <h2>Ventas & Cuentas por Cobrar ({ventasFiltradas.length})</h2>
+        {mensaje && (
           <div
             style={{
-              border: '1px solid #e2e8f0',
-              borderRadius: '8px',
-              padding: '0.9rem',
-              background: '#ffffff',
+              padding: '0.75rem 1rem',
+              borderRadius: '10px',
+              marginBottom: '1rem',
+              fontSize: '0.92rem',
+              background: mensaje.tipo === 'error' ? '#fef2f2' : mensaje.tipo === 'ok' ? '#f0fdf4' : '#eff6ff',
+              border: `1px solid ${mensaje.tipo === 'error' ? '#fca5a5' : mensaje.tipo === 'ok' ? '#86efac' : '#bfdbfe'}`,
+              color: mensaje.tipo === 'error' ? '#991b1b' : mensaje.tipo === 'ok' ? '#166534' : '#1e40af',
             }}
           >
-            {ventasFiltradas.length === 0 ? (
-              <div style={{ color: '#64748b' }}>
-                <p style={{ marginTop: 0 }}>No hay ventas registradas para mostrar con el filtro actual.</p>
-                {(fechaFiltro || metodoFiltro !== 'Todos') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFechaFiltro('');
-                      setMetodoFiltro('Todos');
-                    }}
+            {mensaje.texto}
+          </div>
+        )}
+
+        {/* VISTA 1: PUNTO DE VENTA B2B */}
+        {vista === 'pos' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.25rem', alignItems: 'start' }}>
+            <section className="card">
+              <h2 style={{ marginTop: 0, fontSize: '1.1rem' }}>1. Selección de Productos</h2>
+              <form onSubmit={handleAgregarAlCarrito} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.85rem', fontWeight: 600 }}>
+                  Producto disponible
+                  <select
+                    value={productoSeleccionadoId}
+                    onChange={(e) => setProductoSeleccionadoId(e.target.value)}
                   >
-                    Ver todas las ventas
+                    {productos.map((p) => (
+                      <option key={p.id} value={p.id} disabled={p.stock_actual <= 0}>
+                        {p.nombre} — ${p.precio_venta_usd.toFixed(2)} (Stock: {p.stock_actual})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div style={{ display: 'flex', gap: '0.6rem' }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.85rem', fontWeight: 600, width: '110px' }}>
+                    Cantidad
+                    <input
+                      type="number"
+                      min="1"
+                      value={cantidadVenta}
+                      onChange={(e) => setCantidadVenta(e.target.value)}
+                    />
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', flex: 1 }}>
+                    <button type="submit" className="btn-primary" style={{ width: '100%' }}>
+                      + Agregar al pedido
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              <hr style={{ border: 0, borderTop: '1px solid #e2e8f0', margin: '1.25rem 0' }} />
+
+              <h3 style={{ marginTop: 0, fontSize: '1rem' }}>2. Datos del Cliente y Pago</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+                <input
+                  type="text"
+                  placeholder="Cliente o Empresa (ej. Inversiones El Sol)"
+                  value={clienteNombre}
+                  onChange={(e) => setClienteNombre(e.target.value)}
+                />
+                <input
+                  type="text"
+                  placeholder="RIF o Teléfono (ej. J-12345678-9)"
+                  value={clienteRifTelefono}
+                  onChange={(e) => setClienteRifTelefono(e.target.value)}
+                />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+                  <select value={estadoPago} onChange={(e) => setEstadoPago(e.target.value as 'Pagado' | 'Pendiente')}>
+                    <option value="Pagado">Pagado al momento</option>
+                    <option value="Pendiente">Pendiente / Crédito</option>
+                  </select>
+                  {estadoPago === 'Pagado' && (
+                    <select value={metodoPago} onChange={(e) => setMetodoPago(e.target.value)}>
+                      <option value="Pago Móvil">Pago Móvil</option>
+                      <option value="Efectivo USD">Efectivo USD</option>
+                      <option value="Transferencia">Transferencia</option>
+                      <option value="Punto de Venta">Punto de Venta</option>
+                      <option value="Zelle">Zelle</option>
+                    </select>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            <section className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Resumen de Factura / Pedido</h2>
+                {carrito.length > 0 && (
+                  <button type="button" className="btn-secondary" onClick={() => setCarrito([])}>
+                    Vaciar
                   </button>
                 )}
               </div>
-            ) : (
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                {ventasFiltradas.map((v) => {
-                  const pendiente = v.estado_pago !== 'Pagado';
-                  return (
-                    <li
-                      key={v.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: '0.5rem',
-                        padding: '0.55rem',
-                        borderBottom: '1px solid #e2e8f0',
-                        borderRadius: '6px',
-                        marginBottom: '0.35rem',
-                        background: pendiente ? '#fffbeb' : '#f8fafc',
-                      }}
-                    >
-                      <div>
-                        <strong>{v.cliente_nombre || 'Cliente Mostrador'}</strong>
-                        {v.cliente_rif_telefono ? ` (${v.cliente_rif_telefono})` : ''}
-                        <div style={{ fontSize: '0.85rem', color: '#475569' }}>
-                          {v.metodo_pago} · {pendiente ? 'Pendiente por cobrar' : 'Pagado'}
-                        </div>
-                      </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <div><strong>${Number(v.total_usd).toFixed(2)}</strong></div>
-                        <div style={{ fontSize: '0.8rem', color: '#475569' }}>Bs. {Number(v.total_bs).toFixed(2)}</div>
-                        {pendiente && (
-                          <button type="button" onClick={() => handleMarcarVentaPagada(v.id)} style={{ marginTop: '0.25rem' }}>
-                            Marcar pagado
-                          </button>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+
+              {carrito.length === 0 ? (
+                <div style={{ padding: '2rem 1rem', textAlign: 'center', color: 'var(--text-muted)', background: '#f8fafc', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
+                  El carrito está vacío. Agrega productos desde el panel izquierdo para calcular el total en USD y Bs.
+                </div>
+              ) : (
+                <div className="table-wrapper" style={{ marginBottom: '1rem' }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Producto</th>
+                        <th>Cant.</th>
+                        <th>USD</th>
+                        <th>Bs.</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {carrito.map((item) => {
+                        const subUsd = item.cantidad * item.producto.precio_venta_usd;
+                        return (
+                          <tr key={item.producto.id}>
+                            <td>
+                              <strong>{item.producto.nombre}</strong>
+                              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                                ${item.producto.precio_venta_usd.toFixed(2)} c/u
+                              </div>
+                            </td>
+                            <td>{item.cantidad}</td>
+                            <td><strong>${subUsd.toFixed(2)}</strong></td>
+                            <td>Bs. {(subUsd * tasaBs).toFixed(2)}</td>
+                            <td>
+                              <button type="button" className="btn-secondary" onClick={() => handleQuitarItem(item.producto.id)}>
+                                Quitar
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div style={{ background: '#f8fafc', padding: '1rem', borderRadius: '10px', border: '1px solid #e2e8f0', marginTop: '1rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Total en Dólares:</span>
+                  <strong style={{ fontSize: '1.25rem' }}>${totalesCarrito.totalUsd.toFixed(2)}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Total en Bolívares (Tasa {tasaBs}):</span>
+                  <strong style={{ fontSize: '1.1rem', color: '#1e40af' }}>Bs. {totalesCarrito.totalBs.toFixed(2)}</strong>
+                </div>
+                {esDueno && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--success)', paddingTop: '0.35rem', borderTop: '1px solid #e2e8f0' }}>
+                    <span>Ganancia neta estimada:</span>
+                    <strong>+${totalesCarrito.gananciaUsd.toFixed(2)}</strong>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="btn-success"
+                  onClick={handleRegistrarVenta}
+                  disabled={procesandoVenta || carrito.length === 0}
+                  style={{ width: '100%', marginTop: '0.9rem', padding: '0.75rem', fontSize: '1rem' }}
+                >
+                  {procesandoVenta
+                    ? 'Procesando operación...'
+                    : estadoPago === 'Pendiente'
+                    ? 'Registrar Venta a Crédito'
+                    : 'Cobrar y Emitir Venta'}
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* VISTA 2: INVENTARIO Y AUDITORÍA ANTI-ROBO */}
+        {vista === 'inventario' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            {esDueno && (
+              <section className="card" style={{ borderLeft: '4px solid #2563eb' }}>
+                <h2 style={{ marginTop: 0, fontSize: '1.1rem' }}>Control Anti-Robo: Reposición, Mermas y Conteo Físico</h2>
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginTop: 0 }}>
+                  Todo ajuste queda grabado en la bitácora inmutable con motivo y responsable.
+                </p>
+
+                <form
+                  onSubmit={handleRegistrarMovimiento}
+                  style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.65rem' }}
+                >
+                  <select value={movProductoId} onChange={(e) => setMovProductoId(e.target.value)}>
+                    {productos.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.nombre} (Sistema: {p.stock_actual})
+                      </option>
+                    ))}
+                  </select>
+
+                  <select value={movTipo} onChange={(e) => setMovTipo(e.target.value as 'entrada' | 'merma' | 'conteo_fisico')}>
+                    <option value="entrada">+ Entrada / Reposición</option>
+                    <option value="merma">- Merma / Dañado</option>
+                    <option value="conteo_fisico">= Conteo físico en estante</option>
+                  </select>
+
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder={movTipo === 'conteo_fisico' ? 'Cantidad física contada' : 'Cantidad'}
+                    value={movCantidad}
+                    onChange={(e) => setMovCantidad(e.target.value)}
+                    required
+                  />
+
+                  <input
+                    type="text"
+                    placeholder="Motivo obligatorio (ej. Factura #12)"
+                    value={movMotivo}
+                    onChange={(e) => setMovMotivo(e.target.value)}
+                    required
+                  />
+
+                  <button type="submit" className="btn-primary" disabled={guardandoMovimiento}>
+                    {guardandoMovimiento ? 'Guardando...' : 'Registrar movimiento'}
+                  </button>
+                </form>
+              </section>
+            )}
+
+            <section className="card">
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
+                <h2 style={{ margin: 0, fontSize: '1.1rem' }}>
+                  Catálogo de Productos ({productosFiltrados.length})
+                </h2>
+                <input
+                  type="search"
+                  placeholder="Buscar por nombre, SKU o categoría..."
+                  value={busquedaProducto}
+                  onChange={(e) => setBusquedaProducto(e.target.value)}
+                  style={{ minWidth: '250px' }}
+                />
+              </div>
+
+              {esDueno && (
+                <form
+                  onSubmit={handleCrearProducto}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
+                    gap: '0.65rem',
+                    padding: '0.9rem',
+                    background: '#f8fafc',
+                    borderRadius: '10px',
+                    border: '1px solid #e2e8f0',
+                    marginBottom: '1.25rem',
+                  }}
+                >
+                  <input type="text" placeholder="SKU (opcional)" value={sku} onChange={(e) => setSku(e.target.value)} />
+                  <input type="text" placeholder="Nombre producto *" value={nombre} onChange={(e) => setNombre(e.target.value)} required />
+                  <input type="text" placeholder="Categoría" value={categoria} onChange={(e) => setCategoria(e.target.value)} />
+                  <input type="number" step="0.01" min="0" placeholder="Costo USD" value={costoCompra} onChange={(e) => setCostoCompra(e.target.value)} />
+                  <input type="number" step="0.01" min="0" placeholder="Precio venta USD" value={precioVenta} onChange={(e) => setPrecioVenta(e.target.value)} />
+                  <input type="number" min="0" placeholder="Stock inicial" value={stockActual} onChange={(e) => setStockActual(e.target.value)} />
+                  <input type="number" min="0" placeholder="Stock mínimo" value={stockMinimo} onChange={(e) => setStockMinimo(e.target.value)} />
+                  <button type="submit" className="btn-success" disabled={guardando}>
+                    {guardando ? 'Guardando...' : '+ Crear producto'}
+                  </button>
+                </form>
+              )}
+
+              {cargando ? (
+                <p>Cargando catálogo...</p>
+              ) : (
+                <div className="table-wrapper">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>SKU</th>
+                        <th>Producto</th>
+                        <th>Categoría</th>
+                        {esDueno && <th>Costo USD</th>}
+                        <th>Venta USD</th>
+                        <th>Venta Bs.</th>
+                        <th>Stock</th>
+                        {esDueno && <th>Precios</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {productosFiltrados.map((p) => {
+                        const bajo = p.stock_actual <= p.stock_minimo;
+                        const enEdicion = editandoPrecioId === p.id;
+                        return (
+                          <tr key={p.id} style={{ background: bajo ? '#fef2f2' : 'transparent' }}>
+                            <td style={{ color: 'var(--text-muted)' }}>{p.sku ?? '—'}</td>
+                            <td><strong>{p.nombre}</strong></td>
+                            <td><span className="badge badge-blue">{p.categoria}</span></td>
+                            {esDueno && (
+                              <td>
+                                {enEdicion ? (
+                                  <input type="number" step="0.01" value={editCosto} onChange={(e) => setEditCosto(e.target.value)} style={{ width: '80px' }} />
+                                ) : (
+                                  `$${p.costo_compra_usd.toFixed(2)}`
+                                )}
+                              </td>
+                            )}
+                            <td>
+                              {enEdicion ? (
+                                <input type="number" step="0.01" value={editPrecio} onChange={(e) => setEditPrecio(e.target.value)} style={{ width: '80px' }} />
+                              ) : (
+                                <strong>${p.precio_venta_usd.toFixed(2)}</strong>
+                              )}
+                            </td>
+                            <td style={{ color: 'var(--text-muted)' }}>
+                              Bs. {(p.precio_venta_usd * tasaBs).toFixed(2)}
+                            </td>
+                            <td>
+                              <span className={`badge ${bajo ? 'badge-red' : 'badge-green'}`}>
+                                {p.stock_actual} unid.
+                              </span>
+                            </td>
+                            {esDueno && (
+                              <td>
+                                {enEdicion ? (
+                                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                                    <button type="button" className="btn-success" onClick={() => guardarEdicionPrecio(p.id)}>Guardar</button>
+                                    <button type="button" className="btn-secondary" onClick={() => setEditandoPrecioId(null)}>Cancelar</button>
+                                  </div>
+                                ) : (
+                                  <button type="button" className="btn-secondary" onClick={() => iniciarEdicionPrecio(p)}>
+                                    Editar precio
+                                  </button>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {esDueno && (
+              <section className="card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                  <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Bitácora Inmutable de Auditoría ({movimientos.length})</h2>
+                  {faltantesDetectados.length > 0 && (
+                    <span className="badge badge-red">{faltantesDetectados.length} merma(s) o faltante(s)</span>
+                  )}
+                </div>
+                <div className="table-wrapper" style={{ maxHeight: '280px' }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Fecha</th>
+                        <th>Producto</th>
+                        <th>Tipo</th>
+                        <th>Stock</th>
+                        <th>Dif.</th>
+                        <th>Motivo / Responsable</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {movimientos.map((m) => {
+                        const esFaltante = m.cantidad < 0;
+                        return (
+                          <tr key={m.id} style={{ background: esFaltante ? '#fef2f2' : 'transparent' }}>
+                            <td style={{ fontSize: '0.82rem' }}>{new Date(m.creado_en).toLocaleString()}</td>
+                            <td><strong>{m.productos?.nombre || 'Producto'}</strong></td>
+                            <td>{m.tipo}</td>
+                            <td>{m.stock_anterior} → {m.stock_nuevo}</td>
+                            <td style={{ fontWeight: 700, color: esFaltante ? 'var(--danger)' : 'var(--success)' }}>
+                              {m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad}
+                            </td>
+                            <td style={{ fontSize: '0.85rem' }}>{m.motivo} · <em>{m.responsable}</em></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
             )}
           </div>
-        </div>
-      </section>
-         </main>
+        )}
+
+        {/* VISTA 3: CAJA, GASTOS Y CUENTAS POR COBRAR */}
+        {vista === 'caja' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <section className="card" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.85rem' }}>
+              <strong>Filtros de Cierre:</strong>
+              <label style={{ fontSize: '0.9rem' }}>
+                Fecha:{' '}
+                <input type="date" value={fechaFiltro} onChange={(e) => setFechaFiltro(e.target.value)} />
+              </label>
+              <label style={{ fontSize: '0.9rem' }}>
+                Método:{' '}
+                <select value={metodoFiltro} onChange={(e) => setMetodoFiltro(e.target.value)}>
+                  <option value="Todos">Todos</option>
+                  <option value="Pago Móvil">Pago Móvil</option>
+                  <option value="Efectivo USD">Efectivo USD</option>
+                  <option value="Transferencia">Transferencia</option>
+                  <option value="Punto de Venta">Punto de Venta</option>
+                  <option value="Zelle">Zelle</option>
+                  <option value="Crédito">Crédito</option>
+                </select>
+              </label>
+              {(fechaFiltro || metodoFiltro !== 'Todos') && (
+                <button type="button" className="btn-secondary" onClick={() => { setFechaFiltro(''); setMetodoFiltro('Todos'); }}>
+                  Ver todo
+                </button>
+              )}
+            </section>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.25rem', alignItems: 'start' }}>
+              <section className="card">
+                <h2 style={{ marginTop: 0, fontSize: '1.1rem' }}>Gastos Operativos ({gastosFiltrados.length})</h2>
+                <form
+                  onSubmit={handleCrearGasto}
+                  style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '1rem' }}
+                >
+                  <input
+                    type="text"
+                    placeholder="Concepto (ej. Pago internet)"
+                    value={conceptoGasto}
+                    onChange={(e) => setConceptoGasto(e.target.value)}
+                    required
+                    style={{ gridColumn: '1 / -1' }}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Categoría"
+                    value={categoriaGasto}
+                    onChange={(e) => setCategoriaGasto(e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    placeholder="Monto USD *"
+                    value={montoGastoUsd}
+                    onChange={(e) => setMontoGastoUsd(e.target.value)}
+                    required
+                  />
+                  <select value={metodoPagoGasto} onChange={(e) => setMetodoPagoGasto(e.target.value)}>
+                    <option value="Efectivo USD">Efectivo USD</option>
+                    <option value="Pago Móvil">Pago Móvil</option>
+                    <option value="Transferencia">Transferencia</option>
+                    <option value="Zelle">Zelle</option>
+                  </select>
+                  <input type="date" value={fechaGasto} onChange={(e) => setFechaGasto(e.target.value)} />
+                  <button type="submit" className="btn-primary" disabled={guardandoGasto} style={{ gridColumn: '1 / -1' }}>
+                    {guardandoGasto ? 'Guardando...' : '+ Registrar Gasto'}
+                  </button>
+                </form>
+
+                {gastosFiltrados.length === 0 ? (
+                  <p style={{ color: 'var(--text-muted)', marginBottom: 0 }}>No hay gastos para mostrar con este filtro.</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    {gastosFiltrados.map((g) => (
+                      <div key={g.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 0.75rem', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                        <div>
+                          <strong>{g.concepto}</strong>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            {g.categoria} · {g.metodo_pago} · {g.fecha}
+                          </div>
+                        </div>
+                        <strong style={{ color: 'var(--danger)' }}>-${Number(g.monto_usd).toFixed(2)}</strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="card">
+                <h2 style={{ marginTop: 0, fontSize: '1.1rem' }}>Ventas y Cuentas por Cobrar ({ventasFiltradas.length})</h2>
+                {ventasFiltradas.length === 0 ? (
+                  <p style={{ color: 'var(--text-muted)', marginBottom: 0 }}>No hay ventas para mostrar con este filtro.</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                    {ventasFiltradas.map((v) => {
+                      const pendiente = v.estado_pago !== 'Pagado';
+                      return (
+                        <div
+                          key={v.id}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '0.75rem',
+                            padding: '0.7rem 0.85rem',
+                            borderRadius: '8px',
+                            border: `1px solid ${pendiente ? '#fcd34d' : '#e2e8f0'}`,
+                            background: pendiente ? '#fffbeb' : '#f8fafc',
+                          }}
+                        >
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                              <strong>{v.cliente_nombre || 'Cliente Mostrador'}</strong>
+                              <span className={`badge ${pendiente ? 'badge-amber' : 'badge-green'}`}>
+                                {pendiente ? 'Por cobrar' : 'Pagado'}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                              {v.cliente_rif_telefono ? `${v.cliente_rif_telefono} · ` : ''}
+                              {v.metodo_pago} · {new Date(v.creado_en).toLocaleDateString()}
+                            </div>
+                          </div>
+
+                          <div style={{ textAlign: 'right' }}>
+                            <div style={{ fontWeight: 800 }}>${Number(v.total_usd).toFixed(2)}</div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Bs. {Number(v.total_bs).toFixed(2)}</div>
+                            {pendiente && (
+                              <button
+                                type="button"
+                                className="btn-success"
+                                onClick={() => handleMarcarVentaPagada(v.id)}
+                                style={{ marginTop: '0.35rem', padding: '0.3rem 0.65rem', fontSize: '0.8rem' }}
+                              >
+                                Cobrar ahora
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+
+        {/* VISTA 4: CONFIGURACIÓN DEL NEGOCIO (SOLO DUEÑO) */}
+        {vista === 'config' && esDueno && (
+          <section className="card" style={{ maxWidth: '520px' }}>
+            <h2 style={{ marginTop: 0, fontSize: '1.1rem' }}>Configuración del Comercio</h2>
+            <form onSubmit={handleGuardarConfiguracion} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.85rem', fontWeight: 600 }}>
+                Nombre comercial de la tienda
+                <input
+                  type="text"
+                  value={nombreNegocio}
+                  onChange={(e) => setNombreNegocio(e.target.value)}
+                  required
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.85rem', fontWeight: 600 }}>
+                Tasa de cambio activa (Bs. por 1 USD)
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={tasaBs}
+                  onChange={(e) => setTasaBs(Number(e.target.value))}
+                  required
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.85rem', fontWeight: 600 }}>
+                PIN de seguridad del Dueño
+                <input
+                  type="text"
+                  value={nuevoPinAdmin}
+                  onChange={(e) => setNuevoPinAdmin(e.target.value)}
+                  required
+                />
+              </label>
+
+              <button type="submit" className="btn-primary">
+                Guardar configuración
+              </button>
+            </form>
+          </section>
+        )}
+      </main>
+    </div>
   );
 }
